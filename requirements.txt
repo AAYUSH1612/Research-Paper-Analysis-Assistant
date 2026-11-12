@@ -1,0 +1,54 @@
+# FastAPI backend
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+python-dotenv
+
+# PDF processing and text preparation
+PyMuPDF
+nltk
+
+# RAG framework and chunking
+langchain
+langchain-community
+langchain-text-splitters
+
+# Embeddings and model inference
+sentence-transformers
+torch
+transformers
+
+# Vector search and retrieval
+faiss-cpu
+rank-bm25
+
+# LLM integration (Ollama must also be installed separately)
+ollama
+
+# Metadata database
+sqlalchemy
+
+# Experiment tracking and data/model versioning
+mlflow
+dvc
+
+# Data processing and evaluation
+numpy
+pandas
+scikit-learn
+
+# Visualization and reporting
+matplotlib
+seaborn
+
+#kernel
+ipykernel
+
+tensorflow-hub
+qdrant-client
+setuptools<82
+
+groq
+
+python-dotenv
