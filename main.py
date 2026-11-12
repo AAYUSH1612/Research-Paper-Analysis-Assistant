@@ -6,7 +6,9 @@ from dotenv import load_dotenv
 from groq import Groq
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from document_processor import extract_pdf_text, split_documents
@@ -36,6 +38,24 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
 embedding_manager = None
 vector_store = None
+
+# Allow the frontend to call the API when it is opened from another origin
+# (for example VS Code Live Server on :5500). When the frontend is served by
+# this app (see section 9) it is same-origin and CORS is not needed.
+# Set CORS_ORIGINS in .env to a comma-separated list to restrict it, e.g.
+#   CORS_ORIGINS=http://localhost:5500,http://127.0.0.1:5500
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "*").split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # ==========================================
@@ -388,3 +408,43 @@ def health():
             vector_store.index.ntotal if vector_store is not None else 0
         ),
     }
+
+
+# ==========================================
+# 9. SERVE THE FRONTEND
+# ==========================================
+
+# The frontend files live next to this file. Only these three are served, by
+# name. Do NOT mount the whole project folder as static files: that would make
+# .env (your API key), the source code and faiss_store/ downloadable.
+# Open http://127.0.0.1:8000/ after starting the server.
+FRONTEND_FILES = ("index.html", "style.css", "script.js")
+
+
+def make_frontend_handler(filename: str):
+    def handler():
+        path = BASE_DIR / filename
+        if not path.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail=f"{filename} was not found next to the backend file.",
+            )
+        return FileResponse(path)
+
+    return handler
+
+
+app.add_api_route(
+    "/",
+    make_frontend_handler("index.html"),
+    methods=["GET"],
+    include_in_schema=False,
+)
+
+for _filename in FRONTEND_FILES:
+    app.add_api_route(
+        f"/{_filename}",
+        make_frontend_handler(_filename),
+        methods=["GET"],
+        include_in_schema=False,
+    )

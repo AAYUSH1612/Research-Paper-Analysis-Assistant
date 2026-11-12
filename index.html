@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scientific Discovery AI</title>
+  <meta name="description" content="Research paper analysis using Retrieval-Augmented Generation (RAG)" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ============ TOP BAR ============ -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="menuBtn" class="icon-btn menu-btn" type="button" aria-label="Show papers panel" aria-expanded="false">
+        <span data-icon="menu"></span>
+      </button>
+      <div class="brand">
+        <span class="brand-mark"><span data-icon="flask" data-size="20"></span></span>
+        <div class="brand-text">
+          <h1>Scientific Discovery AI</h1>
+          <p>Research paper analysis with RAG</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div id="status" class="status" data-state="checking" role="status">
+        <span class="dot"></span>
+        <span id="statusText">Connecting…</span>
+      </div>
+      <button id="settingsBtn" class="icon-btn" type="button" aria-label="Connection settings" title="Connection settings">
+        <span data-icon="sliders"></span>
+      </button>
+      <button id="themeBtn" class="icon-btn" type="button" aria-label="Toggle theme" title="Toggle theme">
+        <span data-icon="moon"></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+
+    <!-- ============ SIDEBAR ============ -->
+    <aside id="sidebar" class="sidebar">
+
+      <section class="card">
+        <h2>Upload papers</h2>
+        <p class="hint">PDF only · up to 10 files · 25&nbsp;MB each</p>
+
+        <label id="dropzone" class="dropzone" for="fileInput">
+          <input id="fileInput" class="sr-only" type="file" accept="application/pdf,.pdf" multiple />
+          <span data-icon="upload" data-size="28"></span>
+          <strong>Drop PDFs here</strong>
+          <span>or click to browse</span>
+        </label>
+
+        <ul id="fileList" class="file-list" hidden></ul>
+
+        <div id="progress" class="progress" hidden>
+          <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+          <p id="progressText" class="hint"></p>
+        </div>
+
+        <div class="btn-row">
+          <button id="uploadBtn" class="btn primary" type="button" disabled>Upload &amp; index</button>
+          <button id="clearFilesBtn" class="btn ghost" type="button" disabled>Clear</button>
+        </div>
+
+        <div id="uploadResult" class="upload-result" hidden></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Knowledge base</h2>
+          <button id="refreshBtn" class="icon-btn small" type="button" aria-label="Refresh status" title="Refresh status">
+            <span data-icon="refresh" data-size="16"></span>
+          </button>
+        </div>
+        <dl class="stats">
+          <div><dt>Indexed chunks</dt><dd id="statVectors">—</dd></div>
+          <div><dt>Server</dt><dd id="statServer">—</dd></div>
+        </dl>
+        <p id="statHint" class="hint">The index is loaded on the first upload or question.</p>
+      </section>
+
+      <section class="card">
+        <h2>Retrieval</h2>
+        <label for="kRange" class="range-label">
+          <span>Chunks per answer (k)</span>
+          <output id="kValue" for="kRange">5</output>
+        </label>
+        <input id="kRange" type="range" min="1" max="10" step="1" value="5" />
+        <p class="hint">Higher values give broader context but slower answers.</p>
+      </section>
+
+    </aside>
+
+    <div id="backdrop" class="backdrop" hidden></div>
+
+    <!-- ============ CHAT ============ -->
+    <main class="chat">
+      <div class="chat-head">
+        <h2>Ask your papers</h2>
+        <button id="clearChatBtn" class="btn ghost small" type="button">
+          <span data-icon="trash" data-size="15"></span> Clear chat
+        </button>
+      </div>
+
+      <div id="messages" class="messages" aria-live="polite">
+        <div id="messagesInner" class="messages-inner">
+
+          <div id="welcome" class="welcome">
+            <span class="welcome-mark"><span data-icon="flask" data-size="30"></span></span>
+            <h2>What would you like to know?</h2>
+            <p>Upload research papers on the left, then ask about methods, datasets, results, limitations or future work. Answers cite the exact excerpts they came from.</p>
+            <div class="chips">
+              <button class="chip" type="button" data-prompt="Summarize the main contributions of each paper.">Summarize the main contributions</button>
+              <button class="chip" type="button" data-prompt="Compare the methods and datasets used across the papers.">Compare methods &amp; datasets</button>
+              <button class="chip" type="button" data-prompt="What limitations do the authors mention?">What are the limitations?</button>
+              <button class="chip" type="button" data-prompt="What future work do the papers suggest?">What future work is suggested?</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <form id="askForm" class="composer" autocomplete="off">
+        <div class="composer-box">
+          <textarea id="questionInput" rows="1" maxlength="2000"
+                    placeholder="Ask a question about your uploaded papers…"
+                    aria-label="Your question"></textarea>
+          <button id="sendBtn" class="send-btn" type="submit" aria-label="Send question">
+            <span data-icon="send"></span>
+          </button>
+        </div>
+        <div class="composer-foot">
+          <span>Enter to send · Shift+Enter for a new line</span>
+          <span id="charCount">0 / 2000</span>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <!-- ============ SETTINGS DIALOG ============ -->
+  <dialog id="settingsDialog" class="dialog">
+    <form id="settingsForm" method="dialog">
+      <h2>Connection settings</h2>
+      <label for="apiInput" class="field-label">Backend URL</label>
+      <input id="apiInput" class="field" type="url" placeholder="http://127.0.0.1:8000" required />
+      <p class="hint">
+        The address where your FastAPI server is running. If this page is not served by FastAPI itself,
+        the backend needs CORS enabled.
+      </p>
+      <p id="apiError" class="field-error" hidden></p>
+      <div class="dialog-actions">
+        <button id="apiResetBtn" class="btn ghost" type="button">Reset</button>
+        <span class="spacer"></span>
+        <button id="apiCancelBtn" class="btn ghost" type="button">Cancel</button>
+        <button class="btn primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
