@@ -1,54 +1,74 @@
-# FastAPI backend
+# ==============================
+# FastAPI Backend
+# ==============================
 fastapi
 uvicorn[standard]
 python-multipart
 pydantic
 python-dotenv
 
-# PDF processing and text preparation
+# ==============================
+# PDF Processing
+# ==============================
 PyMuPDF
 nltk
 
-# RAG framework and chunking
+# ==============================
+# RAG and Text Chunking
+# ==============================
 langchain
 langchain-community
 langchain-text-splitters
 
-# Embeddings and model inference
+# ==============================
+# Embeddings and Model Inference
+# ==============================
 sentence-transformers
 torch
 transformers
 
-# Vector search and retrieval
+# ==============================
+# Vector Search and Retrieval
+# ==============================
 faiss-cpu
 rank-bm25
 
-# LLM integration (Ollama must also be installed separately)
+# ==============================
+# LLM Integration
+# ==============================
 ollama
+groq
 
-# Metadata database
+# ==============================
+# Metadata Database
+# ==============================
 sqlalchemy
 
-# Experiment tracking and data/model versioning
+# ==============================
+# Experiment Tracking and Versioning
+# ==============================
 mlflow
 dvc
 
-# Data processing and evaluation
+# ==============================
+# Data Processing and Evaluation
+# ==============================
 numpy
 pandas
 scikit-learn
 
-# Visualization and reporting
+# ==============================
+# Visualization
+# ==============================
 matplotlib
 seaborn
 
-#kernel
+# ==============================
+# Jupyter Kernel
+# ==============================
 ipykernel
 
-tensorflow-hub
-qdrant-client
+# ==============================
+# Compatibility
+# ==============================
 setuptools<82
-
-groq
-
-python-dotenv
