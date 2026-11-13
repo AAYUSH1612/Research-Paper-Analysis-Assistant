@@ -387,12 +387,19 @@ def ask_question(request: QuestionRequest):
         ) from exc
 
     return {
-        "question": question,
-        "answer": answer,
-        "model": GROQ_MODEL,
-        "retrieved_chunks": len(results),
-        "sources": sources,
-    }
+    "question": question,
+    "answer": answer,
+    "model": GROQ_MODEL,
+    "retrieved_chunks": len(results),
+
+    # Actual text retrieved from FAISS
+    "retrieved_context": [
+        result["document"].page_content
+        for result in results
+    ],
+
+    "sources": sources,
+}
 
 
 # ==========================================
