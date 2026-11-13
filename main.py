@@ -22,7 +22,7 @@ from vector_store import EmbeddingManager, FaissVectorStore
 load_dotenv()
 
 app = FastAPI(
-    title="Scientific Discovery AI",
+    title="Research Paper Analysis Assistant",
     description="Research Paper Analysis using Retrieval-Augmented Generation (RAG)",
     version="1.0.0",
 )
@@ -409,15 +409,6 @@ def health():
         ),
     }
 
-
-# ==========================================
-# 9. SERVE THE FRONTEND
-# ==========================================
-
-# The frontend files live next to this file. Only these three are served, by
-# name. Do NOT mount the whole project folder as static files: that would make
-# .env (your API key), the source code and faiss_store/ downloadable.
-# Open http://127.0.0.1:8000/ after starting the server.
 FRONTEND_FILES = ("index.html", "style.css", "script.js")
 
 
