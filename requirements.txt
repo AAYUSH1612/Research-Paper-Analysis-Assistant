@@ -72,3 +72,9 @@ ipykernel
 # Compatibility
 # ==============================
 setuptools<82
+
+mlflow
+
+ragas==0.4.4
+langchain-groq
+langchain-huggingface
