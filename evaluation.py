@@ -1,304 +1,242 @@
-import os
+"""
+RAG evaluation for the Research Paper Analysis Assistant.
+
+Metrics
+  Retrieval  : Hit Rate@k, Precision@k, Recall@k, MRR
+  Generation : Faithfulness, Answer Relevancy, Context Relevancy,
+               Answer Correctness (LLM judge), Token F1, Citation Rate
+  System     : Latency (seconds)
+
+Usage: keep this file next to main.py, edit TEST_SET, then run:
+    python evaluation.py
+"""
+import json
+import re
 import time
-import asyncio
-from pathlib import Path
+from collections import Counter
 
-import pandas as pd
-import requests
-from dotenv import load_dotenv
-from openai import AsyncOpenAI
-from instructor import Mode
+from main import GROQ_MODEL, QuestionRequest, ask_question, get_llm
 
-from ragas.llms import llm_factory
-from ragas.embeddings import HuggingFaceEmbeddings
-from ragas.metrics.collections import (
-    Faithfulness,
-    AnswerRelevancy,
-    ContextPrecision,
-    ContextRecall,
-    AnswerCorrectness,
-)
+K = 5  # number of chunks retrieved per question
 
-# --------------------------------------------------
-# 1. Load .env
-# --------------------------------------------------
-BASE_DIR = Path(__file__).resolve().parent
-load_dotenv(BASE_DIR / ".env", override=True)
+# Must match the filenames you upload (the RAG stores the uploaded filename).
+TOOTH = "Tooth_Decay_prediction.pdf"
+PLANT = "Robust_Medicinal_Plant_Classification_via_Transfer_Learning_and_Compound-Scaled_EfficientNetB0_Architecture.pdf"
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-RAG_API_URL = os.getenv("RAG_API_URL", "http://127.0.0.1:8000/ask")
-QUESTION_FIELD = os.getenv("RAG_QUESTION_FIELD", "question")
-EMBEDDING_MODEL = os.getenv("EVAL_EMBEDDING_MODEL", "BAAI/bge-base-en-v1.5")
-EVAL_DEVICE = os.getenv("EVAL_DEVICE", "cpu")
+# relevant_files = PDFs that actually contain the answer
+TEST_SET = [
+    # ---------- Dental caries paper ----------
+    {
+        "question": "What dataset was used in the dental caries paper and how was it split for training and testing?",
+        "reference_answer": "713 patient radiology images from the Samin Maxillofacial Radiology Center in Tehran were turned into 6032 single tooth images resized to 100x100, split 70% for training (4219) and 30% for testing (1813).",
+        "relevant_files": [TOOTH],
+    },
+    {
+        "question": "Which CNN architectures were compared for diagnosing dental caries and which one performed best?",
+        "reference_answer": "AlexNet, ResNet50, VGG16 and VGG19 were compared. VGG19 performed best with about 94% accuracy (93.93%), 93% precision, 95% sensitivity and 93% F1-score.",
+        "relevant_files": [TOOTH],
+    },
+    {
+        "question": "Which networks were trained from scratch and which used transfer learning in the dental caries study?",
+        "reference_answer": "VGG19 and ResNet50 were pre-trained and used transfer learning, while VGG16 and AlexNet were trained from scratch.",
+        "relevant_files": [TOOTH],
+    },
+    {
+        "question": "How did the dental caries models compare with the earlier study by Mao et al.?",
+        "reference_answer": "The current study had higher accuracy: VGG19 93.93% vs 80.25%, AlexNet 91.17% vs 90.30%, and ResNet-50 92.44% vs 82.72%, using 1517 images compared with 278.",
+        "relevant_files": [TOOTH],
+    },
+    {
+        "question": "What limitations and future work are mentioned in the dental caries paper?",
+        "reference_answer": "Limitations include limited data, heavy hardware needs, time-consuming labeling of sound and decayed teeth, difficult cropping of single teeth, and private data that prevented direct comparison with other studies. Future work includes a restoration class, caries severity levels, locating caries and a mobile app.",
+        "relevant_files": [TOOTH],
+    },
 
-if not GROQ_API_KEY:
-    raise ValueError("GROQ_API_KEY not found. Check your .env file.")
+    # ---------- Medicinal plant paper ----------
+    {
+        "question": "What dataset was used in the medicinal plant paper and which plants does it contain?",
+        "reference_answer": "The Indian Medicinal Leaves Dataset from Kaggle with 1302 images of 12 plants: betel, curry, drumstick, guava, hibiscus, jackfruit, jasmine, lemon, mango, mint, neem and parijatha. Images were resized to 224x224, normalized, and split 80% training and 20% testing.",
+        "relevant_files": [PLANT],
+    },
+    {
+        "question": "Which models were compared for medicinal plant classification and which performed best?",
+        "reference_answer": "VGG16, VGG19, ResNet, MobileNet and EfficientNet-B0 were compared. EfficientNet-B0 performed best with 99.41% training accuracy, 95.84% validation accuracy, precision 0.9747, recall 0.9735 and F1 score 0.9738.",
+        "relevant_files": [PLANT],
+    },
+    {
+        "question": "How was the EfficientNet-B0 model trained in the medicinal plant paper?",
+        "reference_answer": "EfficientNet-B0 was pre-trained on ImageNet with frozen base layers and extra dense layers added. It used 224x224 inputs, batch size 32, the Adam optimizer, sparse categorical cross-entropy loss, dropout of 0.5 and early stopping with patience of five epochs.",
+        "relevant_files": [PLANT],
+    },
+    {
+        "question": "How well did VGG16 perform in the medicinal plant classification paper?",
+        "reference_answer": "VGG16 performed worst with 32.70% training accuracy, 45.29% validation accuracy, precision 0.5123, recall 0.4414 and F1 score 0.4050.",
+        "relevant_files": [PLANT],
+    },
+    {
+        "question": "What future work is suggested in the medicinal plant paper?",
+        "reference_answer": "Expand the dataset with images from different geographical locations to improve generalizability, and build a unified solution that can detect multiple medicinal leaves under diverse field conditions.",
+        "relevant_files": [PLANT],
+    },
 
-# --------------------------------------------------
-# 2. Test questions from the uploaded dental caries PDF
-# --------------------------------------------------
-TEST_CASES = [
+    # ---------- Cross-paper questions (need both PDFs) ----------
     {
-        "question": "What is the main objective of this research?",
-        "reference": (
-            "The study aims to develop and evaluate a CNN-based model for "
-            "diagnosing dental caries from bitewing radiographic images."
-        ),
+        "question": "Compare the best-performing model and its accuracy in the dental caries paper and the medicinal plant paper.",
+        "reference_answer": "In the dental caries paper VGG19 was best with about 94% accuracy (93.93%). In the medicinal plant paper EfficientNet-B0 was best with 99.41% training accuracy and 95.84% validation accuracy.",
+        "relevant_files": [TOOTH, PLANT],
     },
     {
-        "question": "Where was the dataset collected and how many original images were used?",
-        "reference": (
-            "The study used 713 original bitewing images obtained from the "
-            "Samin Oral and Maxillofacial Radiology Center in Tehran, Iran."
-        ),
+        "question": "How did VGG16 perform in the dental caries paper compared with the medicinal plant paper?",
+        "reference_answer": "VGG16 did well on dental caries with 92% accuracy and 97% specificity, but poorly on medicinal plants with 45.29% validation accuracy and an F1 score of 0.4050, showing that performance depends on the dataset and conditions.",
+        "relevant_files": [TOOTH, PLANT],
     },
     {
-        "question": "Explain the image preprocessing pipeline and the number of images produced.",
-        "reference": (
-            "The 713 original bitewing images were cropped into 1,517 bitewing "
-            "images. These were further cropped into 6,032 single-tooth images. "
-            "Upper-jaw images were rotated clockwise and separated from lower-jaw "
-            "images, and the single-tooth images were resized to 100 by 100 pixels."
-        ),
-    },
-    {
-        "question": "How was the dataset divided into training and testing sets?",
-        "reference": (
-            "The study reports a 70 percent training split containing 4,219 "
-            "images and a 30 percent testing split containing 1,813 images."
-        ),
-    },
-    {
-        "question": "Which CNN architectures were compared in the study?",
-        "reference": "The study compared AlexNet, ResNet50, VGG16, and VGG19.",
-    },
-    {
-        "question": "What hyperparameters were used during model training?",
-        "reference": (
-            "The study used the Adam optimizer, a learning rate of 9 times "
-            "10 to the power of minus 5, 300 epochs, an input size of "
-            "100 by 100 by 3, and sparse categorical cross-entropy loss."
-        ),
-    },
-    {
-        "question": "Which model achieved the highest accuracy and what was its accuracy?",
-        "reference": "VGG19 achieved the highest accuracy, reported as 93.93 percent.",
-    },
-    {
-        "question": "What were the overall precision, sensitivity, specificity, and F1-score of VGG19?",
-        "reference": (
-            "According to the overall results table, VGG19 achieved 93 percent "
-            "precision, 95 percent sensitivity, 96 percent specificity, and "
-            "93 percent F1-score."
-        ),
-    },
-    {
-        "question": "Which model achieved the highest specificity?",
-        "reference": "VGG16 achieved the highest specificity at 97 percent.",
-    },
-    {
-        "question": "Which evaluation metrics were used to compare the CNN models?",
-        "reference": (
-            "The study used a confusion matrix, accuracy, precision, sensitivity "
-            "or recall, specificity, and F1-score."
-        ),
-    },
-    {
-        "question": "What is the potential application of the proposed system?",
-        "reference": (
-            "The proposed system could potentially be developed as a mobile app "
-            "or a cloud-based dental diagnosis service and clinical decision "
-            "support system."
-        ),
+        "question": "Compare the dataset size, image size and train-test split of the dental caries paper and the medicinal plant paper.",
+        "reference_answer": "The dental caries paper used 6032 single tooth images at 100x100 with a 70/30 split for two classes (sound and decayed). The medicinal plant paper used 1302 images at 224x224 with an 80/20 split for 12 plant classes.",
+        "relevant_files": [TOOTH, PLANT],
     },
 ]
 
-# --------------------------------------------------
-# 3. Initialize Groq evaluator and BGE embeddings
-# --------------------------------------------------
-groq_client = AsyncOpenAI(
-    api_key=GROQ_API_KEY,
-    base_url="https://api.groq.com/openai/v1",
-    timeout=120,
-    max_retries=2,
-)
 
-evaluator_llm = llm_factory(
-    model=GROQ_MODEL,
-    provider="openai",
-    client=groq_client,
-    adapter="instructor",
-    mode=Mode.MD_JSON,
-    temperature=0,
-)
+# ---------- Retrieval metrics ----------
 
-evaluator_embeddings = HuggingFaceEmbeddings(
-    model=EMBEDDING_MODEL,
-    device=EVAL_DEVICE,
-    normalize_embeddings=True,
-)
+def retrieval_metrics(retrieved_files, relevant_files):
+    relevant = set(relevant_files)
+    hits = [f in relevant for f in retrieved_files]  # in rank order
+    first_rank = hits.index(True) + 1 if True in hits else None
 
-# --------------------------------------------------
-# 4. RAGAS metrics
-# --------------------------------------------------
-metrics = {
-    "faithfulness": Faithfulness(llm=evaluator_llm),
-    "answer_relevancy": AnswerRelevancy(
-        llm=evaluator_llm, embeddings=evaluator_embeddings
-    ),
-    "context_precision": ContextPrecision(llm=evaluator_llm),
-    "context_recall": ContextRecall(llm=evaluator_llm),
-    "answer_correctness": AnswerCorrectness(
-        llm=evaluator_llm, embeddings=evaluator_embeddings
-    ),
-}
-
-
-def to_text(item):
-    """Extract text from a context string or document dictionary."""
-    if isinstance(item, str):
-        return item.strip()
-    if isinstance(item, dict):
-        for key in ("page_content", "text", "content", "chunk"):
-            value = item.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-    value = getattr(item, "page_content", None)
-    return value.strip() if isinstance(value, str) else str(item).strip()
-
-
-def call_rag_api(question):
-    start = time.perf_counter()
-    response = requests.post(
-        RAG_API_URL,
-        json={QUESTION_FIELD: question},
-        timeout=180,
-    )
-    response.raise_for_status()
-    payload = response.json()
-    latency = time.perf_counter() - start
-
-    data = payload.get("data", payload)
-    if not isinstance(data, dict):
-        raise ValueError("The RAG API must return a JSON object.")
-
-    answer = data.get("answer") or data.get("response") or data.get("result")
-    contexts = (
-        data.get("retrieved_contexts")
-        or data.get("contexts")
-        or data.get("context")
-        or data.get("source_documents")
-    )
-
-    if not answer:
-        raise ValueError(f"API response has no answer field. Keys: {list(data)}")
-    if isinstance(contexts, str):
-        contexts = [contexts]
-    if not isinstance(contexts, list) or not contexts:
-        raise ValueError(
-            "API must return retrieved_contexts (or contexts/source_documents) "
-            "as a non-empty list."
-        )
-
-    contexts = [to_text(item) for item in contexts]
-    contexts = [item for item in contexts if item]
-    if not contexts:
-        raise ValueError("The API returned no readable retrieved context chunks.")
-
-    return str(answer), contexts, latency
-
-
-async def evaluate_one(question, reference, answer, contexts):
-    """Run the five RAGAS metrics with their required input fields."""
-    common = {
-        "user_input": question,
-        "response": answer,
-        "retrieved_contexts": contexts,
-        "reference": reference,
+    return {
+        "hit_rate": float(any(hits)),
+        "precision": sum(hits) / len(hits) if hits else 0.0,
+        "recall": len(relevant & set(retrieved_files)) / len(relevant) if relevant else 0.0,
+        "mrr": 1 / first_rank if first_rank else 0.0,
     }
 
-    metric_inputs = {
-        "faithfulness": {
-            "user_input": common["user_input"],
-            "response": common["response"],
-            "retrieved_contexts": common["retrieved_contexts"],
-        },
-        "answer_relevancy": {
-            "user_input": common["user_input"],
-            "response": common["response"],
-        },
-        "context_precision": {
-            "user_input": common["user_input"],
-            "reference": common["reference"],
-            "retrieved_contexts": common["retrieved_contexts"],
-        },
-        "context_recall": {
-            "user_input": common["user_input"],
-            "reference": common["reference"],
-            "retrieved_contexts": common["retrieved_contexts"],
-        },
-        "answer_correctness": {
-            "user_input": common["user_input"],
-            "response": common["response"],
-            "reference": common["reference"],
-        },
-    }
 
-    scores = {}
-    for name, metric in metrics.items():
+# ---------- Rate-limit handling ----------
+
+def with_retry(func, *args, **kwargs):
+    """Call func; if Groq returns a 429 rate-limit error, wait and retry."""
+    for _ in range(8):
         try:
-            result = await metric.ascore(**metric_inputs[name])
-            scores[name] = float(result.value)
-            print(f"    {name}: {scores[name]:.4f}")
-        except Exception as error:
-            scores[name] = None
-            print(f"    {name} failed: {error}")
-    return scores
+            return func(*args, **kwargs)
+        except Exception as exc:
+            text = str(getattr(exc, "detail", exc))
+            if "429" not in text and "rate limit" not in text.lower():
+                raise
+            wait = re.search(r"try again in ([\d.]+)s", text)
+            time.sleep(float(wait.group(1)) + 1 if wait else 15)
+    raise RuntimeError("Groq rate limit kept failing after 8 retries.")
 
 
-async def main():
-    rows = []
-    print("\nRAG EVALUATION STARTED")
-    print(f"API endpoint: {RAG_API_URL}")
-    print(f"Evaluator model: {GROQ_MODEL}")
-    print(f"Number of test questions: {len(TEST_CASES)}\n")
+# ---------- Generation metrics (LLM as judge) ----------
 
-    try:
-        for index, case in enumerate(TEST_CASES, start=1):
-            question = case["question"]
-            reference = case["reference"]
-            print(f"[{index}/{len(TEST_CASES)}] {question}")
+def llm_score(prompt):
+    """Ask the Groq LLM for a score between 0 and 1."""
+    response = with_retry(
+        get_llm().chat.completions.create,
+        model=GROQ_MODEL,
+        temperature=0,
+        messages=[{
+            "role": "user",
+            "content": prompt + "\n\nReply with only a number between 0 and 1.",
+        }],
+    )
+    match = re.search(r"\d*\.?\d+", response.choices[0].message.content or "")
+    return min(float(match.group()), 1.0) if match else 0.0
 
-            answer, contexts, latency = call_rag_api(question)
-            scores = await evaluate_one(question, reference, answer, contexts)
 
-            rows.append({
-                "question": question,
-                "reference": reference,
-                "answer": answer,
-                "retrieved_contexts": "\n\n--- CHUNK ---\n\n".join(contexts),
-                "retrieved_context_count": len(contexts),
-                "api_latency_seconds": round(latency, 3),
-                **scores,
-            })
-            print()
-    finally:
-        await groq_client.close()
+def faithfulness(answer, context):
+    return llm_score(
+        "What fraction of the claims in the ANSWER are supported by the CONTEXT?\n\n"
+        f"CONTEXT:\n{context}\n\nANSWER:\n{answer}"
+    )
 
-    results = pd.DataFrame(rows)
-    output_path = BASE_DIR / "rag_evaluation_results.csv"
-    results.to_csv(output_path, index=False, encoding="utf-8-sig")
 
-    print("\nAVERAGE RAG EVALUATION SCORES")
-    for name in metrics:
-        average = pd.to_numeric(results[name], errors="coerce").mean()
-        print(f"{name:22s}: {average:.4f}" if pd.notna(average)
-              else f"{name:22s}: no successful scores")
+def answer_relevancy(question, answer):
+    return llm_score(
+        "How well does the ANSWER address the QUESTION? "
+        "(1 = fully, 0 = not at all)\n\n"
+        f"QUESTION:\n{question}\n\nANSWER:\n{answer}"
+    )
 
-    print(f"Average API latency: {results['api_latency_seconds'].mean():.3f} sec")
-    print(f"Results saved to: {output_path}")
+
+def context_relevancy(question, context):
+    return llm_score(
+        "What fraction of the CONTEXT is useful for answering the QUESTION?\n\n"
+        f"QUESTION:\n{question}\n\nCONTEXT:\n{context}"
+    )
+
+
+def answer_correctness(answer, reference):
+    return llm_score(
+        "How well does the ANSWER agree with the REFERENCE answer in meaning? "
+        "(1 = same facts, 0 = contradicts or misses everything)\n\n"
+        f"REFERENCE:\n{reference}\n\nANSWER:\n{answer}"
+    )
+
+
+# ---------- Generation metrics (no LLM needed) ----------
+
+def token_f1(answer, reference):
+    pred, ref = re.findall(r"\w+", answer.lower()), re.findall(r"\w+", reference.lower())
+    common = sum((Counter(pred) & Counter(ref)).values())
+    if common == 0:
+        return 0.0
+    precision, recall = common / len(pred), common / len(ref)
+    return 2 * precision * recall / (precision + recall)
+
+
+def has_citation(answer):
+    return float(bool(re.search(r"\[S\d+\]", answer)))
+
+
+# ---------- Run evaluation ----------
+
+def evaluate():
+    results = []
+
+    for item in TEST_SET:
+        question = item["question"]
+        start = time.time()
+
+        try:
+            out = with_retry(ask_question, QuestionRequest(question=question, k=K))
+        except Exception as exc:
+            print(f"Skipped '{question}': {getattr(exc, 'detail', exc)}")
+            continue
+
+        latency = time.time() - start
+        answer = out["answer"]
+        context = "\n\n".join(out["retrieved_context"])
+        files = [s["filename"] for s in out["sources"]]
+
+        scores = retrieval_metrics(files, item["relevant_files"])
+        scores.update({
+            "faithfulness": faithfulness(answer, context),
+            "answer_relevancy": answer_relevancy(question, answer),
+            "context_relevancy": context_relevancy(question, context),
+            "answer_correctness": answer_correctness(answer, item["reference_answer"]),
+            "token_f1": token_f1(answer, item["reference_answer"]),
+            "citation_rate": has_citation(answer),
+            "latency_sec": latency,
+        })
+        results.append({"question": question, **scores})
+
+    if not results:
+        print("No questions were evaluated.")
+        return
+
+    print("\n=== Average scores ===")
+    for metric in results[0]:
+        if metric != "question":
+            average = sum(r[metric] for r in results) / len(results)
+            print(f"{metric:<20} {average:.3f}")
+
+    with open("evaluation_results.json", "w") as f:
+        json.dump(results, f, indent=2)
+    print("\nPer-question results saved to evaluation_results.json")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    evaluate()

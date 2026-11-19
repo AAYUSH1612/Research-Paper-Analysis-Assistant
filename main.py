@@ -34,7 +34,7 @@ MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB per PDF
 MAX_FILES = 10
 
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-base-en")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
 embedding_manager = None
 vector_store = None
