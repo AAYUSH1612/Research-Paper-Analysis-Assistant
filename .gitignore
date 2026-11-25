@@ -222,3 +222,5 @@ __marimo__/
 #Virtual Environment
 rag_env
 faiss_store
+
+evaluation_results.json

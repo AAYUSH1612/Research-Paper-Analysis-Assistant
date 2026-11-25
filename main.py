@@ -39,10 +39,6 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 embedding_manager = None
 vector_store = None
 
-# Allow the frontend to call the API when it is opened from another origin
-# (for example VS Code Live Server on :5500). When the frontend is served by
-# this app (see section 9) it is same-origin and CORS is not needed.
-# Set CORS_ORIGINS in .env to a comma-separated list to restrict it, e.g.
 #   CORS_ORIGINS=http://localhost:5500,http://127.0.0.1:5500
 CORS_ORIGINS = [
     origin.strip()
@@ -58,13 +54,8 @@ app.add_middleware(
 )
 
 
-# ==========================================
 # 2. SWAGGER MULTIPLE-FILE UPLOAD FIX
-# ==========================================
 
-# FastAPI 0.129.1+ can emit contentMediaType for UploadFile arrays.
-# Some Swagger UI versions render that as a text box. Convert it to
-# the OpenAPI 3.0 binary format so Swagger shows a file picker.
 def custom_openapi():
     if app.openapi_schema:
         return app.openapi_schema
@@ -199,7 +190,7 @@ def upload_papers(
                 chunks = split_documents(
                     documents,
                     chunk_size=1000,
-                    chunk_overlap=200,
+                    chunk_overlap=100,
                 )
                 if not chunks:
                     raise ValueError("No chunks were generated from this PDF.")
@@ -402,9 +393,8 @@ def ask_question(request: QuestionRequest):
 }
 
 
-# ==========================================
 # 8. HEALTH CHECK
-# ==========================================
+
 
 @app.get("/health")
 def health():

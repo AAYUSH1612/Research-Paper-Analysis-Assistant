@@ -10,9 +10,8 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 
-# ==========================================
 # 1. RESEARCH PAPER SECTION HEADINGS
-# ==========================================
+
 
 SECTION_ALIASES = {
 
@@ -77,9 +76,8 @@ SECTION_ALIASES = {
 }
 
 
-# ==========================================
 # 2. DETECT SECTION HEADINGS
-# ==========================================
+
 
 def detect_section_heading(line):
 
@@ -117,10 +115,7 @@ def detect_section_heading(line):
 
     return SECTION_ALIASES.get(heading)
 
-
-# ==========================================
 # 3. TEXT CLEANING
-# ==========================================
 
 def text_preprocessing(text):
 
@@ -133,7 +128,6 @@ def text_preprocessing(text):
     text = text.replace("\x00", "")
     text = text.replace("\u00ad", "")
 
-    # Join hyphenated words
     text = re.sub(
         r"(?<=\w)-[ \t]*\n[ \t]*(?=\w)",
         "",
@@ -156,9 +150,8 @@ def text_preprocessing(text):
     return text.strip()
 
 
-# ==========================================
 # 4. EXTRACT PAPER TITLE
-# ==========================================
+
 
 def get_paper_title(pdf, filename):
 
@@ -182,9 +175,8 @@ def get_paper_title(pdf, filename):
     return Path(filename).stem
 
 
-# ==========================================
 # 5. EXTRACT TEXT FROM PDF
-# ==========================================
+
 
 def extract_pdf_text(file_bytes, filename):
 
